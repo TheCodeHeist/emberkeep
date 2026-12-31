@@ -69,9 +69,11 @@ class EndToEnd(unittest.TestCase):
     def release(self, version, launcher=True):
         (self.fake / "version").write_text(version)
         with zipfile.ZipFile(self.fake / "build.zip", "w") as bundle:
-            files = {"version.txt": (version, 0o644), "bin/discord-phoenix": (Path(shutil.which("sleep")).read_bytes(), 0o755)}
+            # A copy of the shell stands in for Discord. Copying `sleep` fails where coreutils is a single
+            # program that picks its command by name, as on newer Ubuntu.
+            files = {"version.txt": (version, 0o644), "bin/discord-phoenix": (Path(shutil.which("sh")).read_bytes(), 0o755)}
             if launcher:
-                files["DiscordDevelopment"] = ('#!/bin/sh\nexec "$(dirname "$0")/bin/discord-phoenix" 60\n', 0o755)
+                files["DiscordDevelopment"] = ('#!/bin/sh\nexec "$(dirname "$0")/bin/discord-phoenix" -c "while :; do sleep 1; done"\n', 0o755)
             for name, (content, mode) in files.items():
                 info = zipfile.ZipInfo(name)
                 info.external_attr = (0o100000 | mode) << 16
