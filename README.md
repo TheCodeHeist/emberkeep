@@ -105,3 +105,4 @@ To run it without installing: `python3 src`
 All patching is the work of [Vendicated](https://github.com/Vendicated) and the DiscordPhoenixPatcher contributors. Emberkeep doesn't include their code or any of Discord's files. Discord is a trademark of Discord Inc.
 
 [MIT licence](LICENSE)
+
