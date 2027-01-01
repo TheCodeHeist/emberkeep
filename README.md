@@ -1,6 +1,6 @@
 # Emberkeep
 
-One command to install [Discord Phoenix](https://github.com/Vendicated/DiscordPhoenixPatcher) on Linux, add it to your app menu, and keep it updated.
+One command to install [Discord Phoenix](https://github.com/Vendicated/DiscordPhoenixPatcher) on Linux, add it to your app menu, and keep it updated. It can look after the app on your Android phone too.
 
 ![The Emberkeep menu](docs/screenshot.png)
 
@@ -47,6 +47,7 @@ Run `emberkeep` to open the menu, or use a command:
 | Command | What it does |
 | --- | --- |
 | `emberkeep update` | Update the patcher and Phoenix |
+| `emberkeep phone` | Install or update Phoenix on a connected Android phone |
 | `emberkeep status` | Show the installed and latest versions |
 | `emberkeep launch` | Open Discord Phoenix |
 | `emberkeep rollback` | Go back to the previous build |
@@ -59,6 +60,27 @@ Run `emberkeep` to open the menu, or use a command:
 The menu can also build Phoenix for Windows, macOS and Android.
 
 When the patcher has new commits, Emberkeep lists them and asks before using them. You can change this in Settings.
+
+## On your phone
+
+Emberkeep builds the Android app on your PC and installs it with `adb`, which your distro packages as `android-tools` or `adb`.
+
+1. On your phone, turn on USB debugging in Developer options.
+2. Plug it in and allow your PC when the phone asks.
+3. Run `emberkeep phone`.
+
+It picks the right build for your phone and installs updates in place, so you stay signed in. After the first time, `emberkeep update` also updates the phone whenever it's connected. You can turn that off in Settings.
+
+To use Wi-Fi instead of a cable, on Android 11 or newer, open Wireless debugging in Developer options and choose to pair with a code. Then run these with the addresses your phone shows:
+
+```sh
+adb pair ADDRESS:PAIRING_PORT
+adb connect ADDRESS:PORT
+```
+
+- **Signing key:** Android only updates an app signed with the same key. Emberkeep uses the same shared key as the patcher's website unless you choose the local one under Android APK in the menu.
+- **Patcher fixes:** if the patcher is fixed but Discord's version hasn't changed, run `emberkeep phone --force` to get the fix.
+- **Going back:** Android doesn't allow older versions over newer ones, so there's no rollback on the phone.
 
 ## Where things are stored
 
@@ -79,7 +101,7 @@ An installed build takes about 1 GB, and one previous build is kept for rolling 
 emberkeep uninstall
 ```
 
-It lists everything it's about to remove and asks first. Saved ZIPs and APKs are kept unless you agree to delete them or add `--purge`. Your Discord login and settings aren't touched, and neither is your Android signing key.
+It lists everything it's about to remove and asks first. Saved ZIPs and APKs are kept unless you agree to delete them or add `--purge`. Your Discord login and settings aren't touched, and neither are your Android signing key or the app on your phone.
 
 If the command is broken, run `./uninstall.sh` from this repo.
 
@@ -91,7 +113,7 @@ If the command is broken, run `./uninstall.sh` from this repo.
 
 ## Development
 
-There are no dependencies. The tests use a fake patcher, so they don't download Discord:
+There are no dependencies. The tests use a fake patcher and a fake `adb`, so they don't download Discord or need a phone:
 
 ```sh
 python3 -m unittest discover -s tests

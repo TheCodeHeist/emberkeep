@@ -81,7 +81,7 @@ class Storage:
         LOCATION_FILE.write_text(f"{self.root}\n")
 
 
-DEFAULTS = {"experiments": True, "keep_zip": False, "review_updates": True, "autostart_asked": False, "android": {}}
+DEFAULTS = {"experiments": True, "keep_zip": False, "review_updates": True, "autostart_asked": False, "android": {}, "phone": None}
 
 
 def load_config():

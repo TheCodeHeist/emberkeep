@@ -27,7 +27,13 @@ def install(args):
 
 
 def update(args):
-    Manager().update(assume=args.yes, force=args.force)
+    manager = Manager()
+    manager.update(assume=args.yes, force=args.force)
+    manager.update_known_phones()
+
+
+def phone(args):
+    Manager().update_phone(args.device, assume=args.yes, force=args.force)
 
 
 def status(_):
@@ -42,6 +48,8 @@ def status(_):
         say(f"Latest     {manager.latest}", GOOD if newest else WARN, "✓" if newest else "●")
     if manager.storage.previous.exists():
         say(f"Previous   {builds.build_info(manager.storage.previous).get('version', 'unknown version')}")
+    if manager.phone_text:
+        say(f"Phone      {manager.phone_text}", manager.phone_color, "●")
 
 
 def show_paths(_):
@@ -115,6 +123,9 @@ def parser():
     add("update", update, "update the patcher and Phoenix", yes=True).add_argument(
         "--force", action="store_true", help="rebuild even if it's up to date"
     )
+    command = add("phone", phone, "install or update Phoenix on a connected Android phone", yes=True)
+    command.add_argument("--device", metavar="SERIAL", help="which phone, if more than one is connected")
+    command.add_argument("--force", action="store_true", help="rebuild and reinstall even if it's up to date")
     add("launch", lambda _: Manager().launch(), "open Discord Phoenix", locks=False)
     add("status", status, "show the installed and latest versions", locks=False)
     add("rollback", lambda args: Manager().rollback(args.yes), "go back to the previous build", yes=True)
