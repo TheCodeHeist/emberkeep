@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-from . import Failure, __version__, builds, desktop, paths, tui
+from . import Failure, __version__, builds, desktop, paths, selfupdate, tui
 from .manager import Manager, describe_storage, requirements
 from .paths import Storage
 from .ui import BAD, GOOD, INTERACTIVE, MUTED, WARN, paint, say
@@ -41,7 +41,10 @@ def status(_):
     if manager.patcher.exists:
         manager.refresh()
     installed = manager.installed
-    say(f"Emberkeep  {__version__}")
+    newer = selfupdate.available()
+    commit = selfupdate.installed_commit()
+    name = f"{__version__} ({commit[:7]})" if commit else __version__
+    say(f"Emberkeep  {name}" + (f", {newer.amount}: emberkeep self-update" if newer else ""), WARN if newer else None, "●" if newer else " ")
     say(f"Installed  {installed or 'not installed'}")
     if manager.latest:
         newest = manager.latest == installed
@@ -136,6 +139,7 @@ def parser():
     command = add("icon", icon, "use your own icon for Phoenix in the app menu")
     command.add_argument("file", nargs="?")
     command.add_argument("--default", action="store_true", help="go back to the flame")
+    add("self-update", lambda args: selfupdate.update(args.yes), "update Emberkeep itself", yes=True)
     add("doctor", doctor, "check that everything needed is installed", locks=False)
     add("uninstall", uninstall, "remove Phoenix and Emberkeep", yes=True, locks=False).add_argument(
         "--purge", action="store_true", help="also delete saved ZIPs and APKs"
@@ -150,6 +154,8 @@ def main(argv=None):
     try:
         held = paths.lock() if args.locks else None
         args.run(args)
+        if args.run is update:
+            selfupdate.mention()
         del held
     except Failure as error:
         print("  " + paint("✗", BAD) + f" {error}", file=sys.stderr)

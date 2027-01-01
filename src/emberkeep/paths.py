@@ -24,6 +24,7 @@ LOCATION_FILE = CONFIG_DIR / "location"
 CUSTOM_ICON = CONFIG_DIR / "phoenix-icon"
 
 PROGRAM = DATA_HOME / "emberkeep" / "program"
+INSTALLED_COMMIT = PROGRAM / "commit"
 DEFAULT_STORAGE = DATA_HOME / "emberkeep" / "storage"
 COMMAND = Path.home() / ".local" / "bin" / "emberkeep"
 APPLICATIONS = DATA_HOME / "applications"

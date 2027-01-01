@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import Failure, builds, desktop
+from . import Failure, builds, desktop, selfupdate
 from .paths import HOST_ARCH, save_config
 from .ui import BAD, GOOD, MUTED, PALE, RED, WARN, banner, confirm, full_screen, page, paint, pause, read_key, say, show
 
@@ -85,6 +85,8 @@ class App:
     def __init__(self, manager):
         self.manager = manager
         self.options = manager.patcher.options()
+        self.newer = selfupdate.available()
+        self.updated = False
 
     @property
     def config(self):
@@ -244,7 +246,13 @@ class App:
         self.manager.prepare()
         self.options = self.manager.patcher.options()
         self.manager.refresh()
+        self.newer = selfupdate.available()
         time.sleep(0.8)
+        return False
+
+    def update_self(self):
+        page("Update Emberkeep")
+        self.updated = selfupdate.update()
         return False
 
     def menu_items(self):
@@ -263,6 +271,8 @@ class App:
             items.append((self.rollback, "Roll back", f"to {version}" if version else ""))
         items.append((self.check, "Check for updates", ""))
         items.append((self.settings, "Settings…", ""))
+        if self.newer:
+            items.append((self.update_self, "Update Emberkeep", self.newer.amount))
         return items + [(None, "Quit", "")]
 
     def run(self):
@@ -287,6 +297,8 @@ class App:
                 print("\n")
                 say("Cancelled", WARN, "✗")
                 wait = True
+            if self.updated:
+                return
             if wait:
                 pause()
 
@@ -299,3 +311,5 @@ def run(manager):
         manager.refresh()
         time.sleep(0.6)
         app.run()
+    if app.updated:
+        selfupdate.restart()
