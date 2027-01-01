@@ -131,10 +131,11 @@ def flame():
     return lines
 
 
-def banner():
+def banner(below=13):
+    """The full banner if it leaves room for that many lines, or else a one-line version."""
     columns, rows = shutil.get_terminal_size()
     width = max(map(len, BANNER))
-    if columns < width + 4 or rows < len(BANNER) + 17:
+    if columns < width + 4 or rows < len(BANNER) + 4 + below:
         return ["", "  " + gradient("E M B E R K E E P"), "  " + paint(CREDIT, MUTED), ""]
     art = ["  " + paint(line, blend(i / (len(BANNER) - 1)), True) for i, line in enumerate(BANNER)]
     if columns >= width + len(FLAME[0]) + 8:

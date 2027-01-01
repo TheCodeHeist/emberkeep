@@ -17,7 +17,7 @@ Usage: install.sh [options]
   -y, --yes      agree to every question
   -h, --help     show this help
 
-Run it again at any time to update Emberkeep itself.
+Run it again at any time to repair or update Emberkeep itself.
 EOF
 }
 
@@ -57,9 +57,14 @@ main() {
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
 
+    commit=${EMBERKEEP_COMMIT:-}
     here=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || true)
     if [ "$(basename -- "$0")" = install.sh ] && [ -f "$here/src/emberkeep/cli.py" ]; then
         source=$here
+        # Note which commit this is, unless the files were edited.
+        if [ -z "$commit" ] && [ -e "$here/.git" ] && [ -z "$(git -C "$here" status --porcelain 2>&1)" ]; then
+            commit=$(git -C "$here" rev-parse HEAD 2>/dev/null || true)
+        fi
     else
         command -v curl >/dev/null || fail "curl is needed to download Emberkeep."
         say "Downloading Emberkeep…"
@@ -68,10 +73,14 @@ main() {
         mkdir "$work/source"
         tar -xzf "$work/source.tar.gz" -C "$work/source" --strip-components=1
         source=$work/source
+        # GitHub writes the commit into the archives it makes.
+        commit=$(gzip -dc "$work/source.tar.gz" 2>/dev/null | git get-tar-commit-id 2>/dev/null || true)
     fi
 
     mkdir "$work/new"
     cp -R "$source/src/." "$source/uninstall.sh" "$work/new/"
+    rm -f "$work/new/commit"
+    [ -z "$commit" ] || printf '%s\n' "$commit" >"$work/new/commit"
     find "$work/new" -name __pycache__ -type d -prune -exec rm -rf {} +
     # Check for Node.js and git before changing anything.
     python3 -B "$work/new" doctor

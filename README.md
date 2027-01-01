@@ -38,7 +38,7 @@ To keep the large files somewhere else, such as another drive:
 ./install.sh --dir /mnt/storage/emberkeep
 ```
 
-Run the installer again to update Emberkeep itself.
+Emberkeep tells you when there's a newer version of itself. Run `emberkeep self-update` to get it, or choose it in the menu. Your Phoenix build and settings stay as they are.
 
 ## Use
 
@@ -54,6 +54,7 @@ Run `emberkeep` to open the menu, or use a command:
 | `emberkeep icon FILE` | Use your own icon for Phoenix |
 | `emberkeep paths` | Show where everything is stored |
 | `emberkeep move FOLDER` | Move the stored files |
+| `emberkeep self-update` | Update Emberkeep itself |
 | `emberkeep uninstall` | Remove everything |
 
 The menu can also build Phoenix for Windows, macOS and Android.
