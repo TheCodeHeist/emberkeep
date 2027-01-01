@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import Failure, builds, desktop
+from . import Failure, builds, desktop, selfupdate
 from .paths import HOST_ARCH, save_config
 from .ui import BAD, GOOD, MUTED, PALE, RED, WARN, banner, confirm, full_screen, page, paint, pause, read_key, say, show
 
@@ -13,14 +13,14 @@ from .ui import BAD, GOOD, MUTED, PALE, RED, WARN, banner, confirm, full_screen,
 def choose(header, items, index=0):
     """items: (value, label, note). Returns a value, or None for Esc/q."""
     while True:
-        lines = banner() + header() + [""]
+        lines = header() + [""]
         for i, (_, label, note) in enumerate(items):
             active = i == index
             pointer = paint("❯", RED, bold=True) if active else " "
             number = paint(str(i + 1), MUTED)
             lines.append(f"  {pointer} {number}  " + paint(f"{label:<30}", PALE if active else MUTED, active) + paint(note, MUTED))
         lines += ["", "  " + paint("↑↓ move   Enter select   q quit", MUTED)]
-        show(lines)
+        show(banner(len(lines)) + lines)
         key = read_key()
         if key in ("up", "k"):
             index = (index - 1) % len(items)
@@ -43,7 +43,7 @@ def form(title, fields, values, button, note):
             if choices is not None and values.get(key) not in choices:
                 values[key] = next(iter(choices))
         index = min(index, len(current))
-        lines = banner() + ["  " + paint(title, PALE, bold=True), ""]
+        lines = ["  " + paint(title, PALE, bold=True), ""]
         for i, (key, label, choices) in enumerate(current):
             active = i == index
             pointer = paint("❯", RED, bold=True) if active else " "
@@ -57,7 +57,7 @@ def form(title, fields, values, button, note):
         lines += ["", "  " + (paint(f"❯ {button}", RED, bold=True) if active else paint(f"  {button}", MUTED)), ""]
         lines += ["  " + paint(line, MUTED) for line in note(values)]
         lines += ["", "  " + paint("↑↓ move   ←→ change   Enter next/build   Esc back", MUTED)]
-        show(lines)
+        show(banner(len(lines)) + lines)
 
         key = read_key()
         name, _, choices = current[index] if not active else (None, None, {})
@@ -85,6 +85,8 @@ class App:
     def __init__(self, manager):
         self.manager = manager
         self.options = manager.patcher.options()
+        self.newer = selfupdate.available()
+        self.updated = False
 
     @property
     def config(self):
@@ -225,7 +227,13 @@ class App:
         self.manager.prepare()
         self.options = self.manager.patcher.options()
         self.manager.refresh()
+        self.newer = selfupdate.available()
         time.sleep(0.8)
+        return False
+
+    def update_self(self):
+        page("Update Emberkeep")
+        self.updated = selfupdate.update()
         return False
 
     def menu_items(self):
@@ -243,6 +251,8 @@ class App:
             items.append((self.rollback, "Roll back", f"to {version}" if version else ""))
         items.append((self.check, "Check for updates", ""))
         items.append((self.settings, "Settings…", ""))
+        if self.newer:
+            items.append((self.update_self, "Update Emberkeep", self.newer.amount))
         return items + [(None, "Quit", "")]
 
     def run(self):
@@ -267,6 +277,8 @@ class App:
                 print("\n")
                 say("Cancelled", WARN, "✗")
                 wait = True
+            if self.updated:
+                return
             if wait:
                 pause()
 
@@ -279,3 +291,5 @@ def run(manager):
         manager.refresh()
         time.sleep(0.6)
         app.run()
+    if app.updated:
+        selfupdate.restart()

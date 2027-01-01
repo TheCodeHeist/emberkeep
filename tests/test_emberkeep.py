@@ -5,10 +5,14 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -31,6 +35,11 @@ if (existsSync(process.env.FAKE + "/fail")) {
 }
 copyFileSync(process.env.FAKE + "/build.zip", process.argv[process.argv.indexOf("--output") + 1]);
 """
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
 
 
 class EndToEnd(unittest.TestCase):
@@ -202,6 +211,82 @@ class EndToEnd(unittest.TestCase):
         self.install()
         self.assertFalse(json.loads(settings.read_text())["experiments"])
         self.assertEqual(self.version(), "1.0.1")
+
+    def publish(self, commit, **compare):
+        """Put a version of Emberkeep on a stand-in for GitHub. compare maps an installed commit to its answer."""
+        site = self.fake / "github"
+        if not site.exists():
+            site.mkdir()
+            server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(site)))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            url = f"http://127.0.0.1:{server.server_port}"
+            self.env.update(EMBERKEEP_WEB_URL=url, EMBERKEEP_API_URL=url, no_proxy="127.0.0.1")
+        api = site / "repos/TheCodeHeist/emberkeep"
+        (api / "compare").mkdir(parents=True, exist_ok=True)
+        (api / "commits").mkdir(exist_ok=True)
+        (api / "commits/main").write_text(json.dumps({"sha": commit}))
+        for installed, answer in compare.items():
+            (api / f"compare/{installed.strip('_')}...main").write_text(json.dumps(answer))
+        source = self.fake / "source"
+        shutil.rmtree(source, ignore_errors=True)
+        shutil.copytree(REPO / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("install.sh", "uninstall.sh"):
+            shutil.copy(REPO / name, source)
+        (source / "src/published").write_text(commit)
+        archives = site / "TheCodeHeist/emberkeep/archive"
+        archives.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archives / f"{commit}.tar.gz", "w:gz") as bundle:
+            bundle.add(source, f"emberkeep-{commit}")
+        return source
+
+    def commits(self, *shas, behind=0):
+        entries = [{"sha": sha, "commit": {"message": "Better\x1b[2J menu\n\nMore", "author": {"name": "Tester"}}} for sha in shas]
+        return {"ahead_by": len(shas), "behind_by": behind, "commits": entries}
+
+    def test_self_update(self):
+        old, new, program = "a" * 40, "b" * 40, self.data / "emberkeep/program"
+        self.publish(new, **{f"_{old}": self.commits(new), f"_{new}": self.commits()})
+        self.env["EMBERKEEP_COMMIT"] = old
+        self.install()
+        del self.env["EMBERKEEP_COMMIT"]
+        self.assertIn("(aaaaaaa), 1 new commit:", self.ember("status"))
+        self.assertIn("Emberkeep itself has 1 new commit.", self.ember("update", "--yes"))
+        self.assertIn("add --yes", self.ember("self-update", code=1))
+        self.assertFalse((program / "published").exists())
+        self.assertIn("bbbbbbb  Tester: Better[2J menu", self.ember("self-update", "--yes"))
+        self.assertEqual((program / "published").read_text(), new)
+        self.assertEqual(self.version(), "1.0.1")
+        self.assertIn("already have the latest Emberkeep (bbbbbbb)", self.ember("self-update"))
+        self.assertNotIn("itself", self.ember("update", "--yes"))
+        self.assertFalse(list((self.data / "emberkeep").glob(".install-*")))
+
+    def test_self_update_problems_change_nothing(self):
+        old, new, program = "a" * 40, "b" * 40, self.data / "emberkeep/program"
+        source = self.publish(new, **{f"_{old}": self.commits(new, behind=2)})
+        self.env["EMBERKEEP_COMMIT"] = old
+        self.install()
+        del self.env["EMBERKEEP_COMMIT"]
+        archive = self.fake / f"github/TheCodeHeist/emberkeep/archive/{new}.tar.gz"
+        (source / "src/emberkeep/cli.py").write_text("broken(")
+        with tarfile.open(archive, "w:gz") as bundle:
+            bundle.add(source, "emberkeep")
+        self.assertIn("wasn't updated", self.ember("self-update", "--yes", code=1))
+        archive.unlink()
+        self.assertIn("HTTP 404", self.ember("self-update", "--yes", code=1))
+        self.assertIn("(aaaaaaa)", self.ember("status"))
+
+        (program / "commit").write_text("c" * 40)
+        self.publish(new)
+        self.assertNotIn("new commit", self.ember("status"))
+        output = self.ember("self-update", "--yes")
+        self.assertIn("can't tell which is newer", output)
+        self.assertEqual((program / "commit").read_text().strip(), new)
+
+        self.env.update(EMBERKEEP_API_URL="http://127.0.0.1:9")
+        self.assertIn("Couldn't reach GitHub", self.ember("self-update", code=1))
+        self.assertIn("Installed  1.0.1", self.ember("status"))
 
     def test_custom_icon(self):
         self.install()
