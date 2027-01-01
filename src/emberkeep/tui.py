@@ -13,14 +13,14 @@ from .ui import BAD, GOOD, MUTED, PALE, RED, WARN, banner, confirm, full_screen,
 def choose(header, items, index=0):
     """items: (value, label, note). Returns a value, or None for Esc/q."""
     while True:
-        lines = banner() + header() + [""]
+        lines = header() + [""]
         for i, (_, label, note) in enumerate(items):
             active = i == index
             pointer = paint("❯", RED, bold=True) if active else " "
             number = paint(str(i + 1), MUTED)
             lines.append(f"  {pointer} {number}  " + paint(f"{label:<30}", PALE if active else MUTED, active) + paint(note, MUTED))
         lines += ["", "  " + paint("↑↓ move   Enter select   q quit", MUTED)]
-        show(lines)
+        show(banner(len(lines)) + lines)
         key = read_key()
         if key in ("up", "k"):
             index = (index - 1) % len(items)
@@ -43,7 +43,7 @@ def form(title, fields, values, button, note):
             if choices is not None and values.get(key) not in choices:
                 values[key] = next(iter(choices))
         index = min(index, len(current))
-        lines = banner() + ["  " + paint(title, PALE, bold=True), ""]
+        lines = ["  " + paint(title, PALE, bold=True), ""]
         for i, (key, label, choices) in enumerate(current):
             active = i == index
             pointer = paint("❯", RED, bold=True) if active else " "
@@ -57,7 +57,7 @@ def form(title, fields, values, button, note):
         lines += ["", "  " + (paint(f"❯ {button}", RED, bold=True) if active else paint(f"  {button}", MUTED)), ""]
         lines += ["  " + paint(line, MUTED) for line in note(values)]
         lines += ["", "  " + paint("↑↓ move   ←→ change   Enter next/build   Esc back", MUTED)]
-        show(lines)
+        show(banner(len(lines)) + lines)
 
         key = read_key()
         name, _, choices = current[index] if not active else (None, None, {})
