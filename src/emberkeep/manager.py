@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import Failure, builds, desktop
+from . import Failure, builds, desktop, phone
 from .paths import HOST_ARCH, Storage, load_config, save_config
 from .patcher import Patcher, find_node
 from .ui import GOOD, MUTED, WARN, confirm, paint, say
@@ -24,10 +24,11 @@ INSTALL_HINTS = {
 }
 
 
-def hint(package):
+def hint(package, **names):
+    """Names are for package managers that call it something else."""
     for manager, command in INSTALL_HINTS.items():
         if shutil.which(manager):
-            return f" Try: {command.format(package)}"
+            return f" Try: {command.format(names.get(manager, package))}"
     return ""
 
 
@@ -53,6 +54,7 @@ class Manager:
         self.config = load_config()
         self.patcher = Patcher(self.storage.patcher, requirements())
         self.latest = None
+        self.phone_text, self.phone_color = "", MUTED
 
     @property
     def installed(self):
@@ -64,6 +66,7 @@ class Manager:
         except Failure as error:
             self.latest = None
             say(f"Couldn't look up the latest build: {error}", WARN, "●")
+        self.check_phone()
 
     def prepare(self, assume=False):
         """Make sure there's a patcher to work with, downloading it the first time."""
@@ -121,6 +124,102 @@ class Manager:
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         say("Discord Phoenix is starting", GOOD, "✓")
+
+    def android_choice(self, options):
+        """The APK settings saved by the menu, or sensible ones."""
+        choice = {"arch": "arm64_v8a", "density": "xxhdpi", "language": "en", "package": options["package"], "key": "shared"}
+        choice.update({k: v for k, v in self.config["android"].items() if k in choice and isinstance(v, str)})
+        if choice["key"] == "shared" and not builds.shared_key(self.patcher):
+            choice["key"] = "local"
+        return choice
+
+    def find_phones(self):
+        return phone.connected(hint("android-tools", apt="adb"))
+
+    def check_phone(self):
+        """Describe the phone app for the menu and the status command."""
+        self.phone_text = ""
+        if not self.config["phone"]:
+            return
+        try:
+            ready, _ = self.find_phones()
+            if not ready:
+                self.phone_text, self.phone_color = "not connected", MUTED
+                return
+            package = self.android_choice(self.patcher.options())["package"]
+            installed = [(each, each.version(package)) for each in ready]
+            target, version = next((pair for pair in installed if pair[1]), installed[0])
+            if version is None:
+                text, color = f"not installed on {target.name}", MUTED
+            else:
+                latest = self.patcher.latest_android()
+                current = version >= latest
+                state = "up to date" if current else f"{phone.version_text(latest)} available"
+                text, color = f"{phone.version_text(version)} on {target.name}, {state}", GOOD if current else WARN
+            self.phone_text, self.phone_color = text, color
+        except Failure as error:
+            self.phone_text, self.phone_color = f"couldn't check: {error}", WARN
+
+    def update_phone(self, device=None, pick=None, assume=False, force=False):
+        """Install Phoenix on a phone, or update it there. pick chooses between several."""
+        self.prepare(assume)
+        ready, problem = self.find_phones()
+        if device:
+            ready = [each for each in ready if each.serial == device]
+            problem = f"{device} isn't connected, or isn't ready. Run: adb devices"
+        if not ready:
+            raise Failure(problem)
+        ready = phone.unique(ready)
+        if len(ready) > 1 and not pick:
+            names = "".join(f"\n    {each.serial}  {each.name}" for each in ready)
+            raise Failure(f"More than one phone is connected. Add --device and one of these:{names}")
+        target = ready[0] if len(ready) == 1 else pick(ready)
+        if not target or not self.put_on_phone(target, self.patcher.options(), assume, force):
+            return
+        if self.config["phone"] is None:
+            self.config["phone"] = True
+            save_config(self.config)
+            say("From now on, updating Phoenix here also updates it on your phone when it's connected.")
+            say(paint("You can turn this off in Settings.", MUTED))
+
+    def update_known_phones(self):
+        """Follow a desktop update on every connected phone that already has Phoenix."""
+        if not self.config["phone"]:
+            return
+        try:
+            ready, _ = self.find_phones()
+            if not ready:
+                say(paint("Your phone isn't connected, so the app there wasn't checked.", MUTED))
+                return
+            options = self.patcher.options()
+            for target in phone.unique(ready):
+                if target.version(self.android_choice(options)["package"]) is not None:
+                    self.put_on_phone(target, options)
+        except Failure as error:
+            say(f"Phone not updated: {error}", WARN, "!")
+
+    def put_on_phone(self, target, options, assume=False, force=False):
+        """Bring one phone up to date. False if the person decided against it."""
+        choice = self.android_choice(options)
+        latest, current = self.patcher.latest_android(), target.version(choice["package"])
+        if current is None and not confirm(f"Install Discord Phoenix on {target.name}?", assume=assume):
+            return False
+        if current is not None and current >= latest and not force:
+            say(f"{target.name} already has the latest build ({phone.version_text(current)})", GOOD, "✓")
+            return True
+        architectures = target.architectures(options["androidArch"])
+        if choice["arch"] not in architectures:
+            choice["arch"] = architectures[0]
+        for name, value in target.display(options["languages"]).items():
+            if name not in self.config["android"]:
+                choice[name] = value
+        apk = None if force else builds.saved_apk(self.storage, self.patcher, choice, latest)
+        target.install(apk or builds.build_android(self.storage, self.patcher, choice))
+        installed = target.version(choice["package"])
+        if installed is None:
+            raise Failure(f"adb reported success, but the app isn't on {target.name}.")
+        say(f"Discord Phoenix {phone.version_text(installed)} is on {target.name}", GOOD, "✓")
+        return True
 
     def rollback(self, assume=False):
         if not self.storage.previous.exists():

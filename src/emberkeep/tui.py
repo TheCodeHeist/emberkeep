@@ -105,6 +105,8 @@ class App:
             ("Patcher", paint(patcher.sync_text, patcher.sync_color)),
             ("Phoenix", paint(installed or "not installed", PALE) + "  " + status),
         ]
+        if self.manager.phone_text:
+            rows.append(("Phone", paint(self.manager.phone_text, self.manager.phone_color)))
         return ["  " + paint(f"{label:<11}", MUTED) + value for label, value in rows]
 
     def update(self):
@@ -116,6 +118,20 @@ class App:
                 return False
             print()
         self.manager.update(force=force)
+        self.manager.update_known_phones()
+        self.manager.check_phone()
+        return True
+
+    def phone(self):
+        def pick(phones):
+            items = [(each, each.name, each.serial) for each in phones]
+            chosen = choose(lambda: ["  " + paint("Which phone?", PALE, bold=True)], items)
+            page("Phone app")
+            return chosen
+
+        page("Phone app")
+        self.manager.update_phone(pick=pick)
+        self.manager.check_phone()
         return True
 
     def desktop(self):
@@ -159,8 +175,7 @@ class App:
     def android(self):
         keys = {"shared": "Shared key (same as the website)"} if builds.shared_key(self.manager.patcher) else {}
         keys["local"] = "Local key (only on this PC)"
-        values = {"arch": "arm64_v8a", "density": "xxhdpi", "language": "en", "package": self.options["package"], "key": "shared"}
-        values.update({k: v for k, v in self.config["android"].items() if k in values and isinstance(v, str)})
+        values = self.manager.android_choice(self.options)
 
         def fields():
             return [
@@ -199,25 +214,29 @@ class App:
         return True
 
     def settings(self):
-        values = {key: "on" if self.config[key] else "off" for key in ("experiments", "keep_zip", "review_updates")}
+        values = {key: "on" if self.config[key] else "off" for key in ("experiments", "keep_zip", "review_updates", "phone")}
         values["autostart"] = "on" if desktop.autostarts() else "off"
         installed = self.manager.installed
 
         def fields():
             autostart = [("autostart", "Open at login", {"on": "Yes", "off": "No"})] if installed else []
+            phone = [("phone", "Phone app", {"on": "Update it with this PC", "off": "Only when I choose it"})]
             return autostart + [
                 ("experiments", "Experiments", {"on": "Enabled", "off": "Disabled"}),
                 ("keep_zip", "ZIP after install", {"on": "Keep it", "off": "Delete it"}),
                 ("review_updates", "Patcher updates", {"on": "Ask me first", "off": "Apply automatically"}),
-            ]
+            ] + phone * (self.config["phone"] is not None)
 
         def note(_):
             return [f"Files are stored in {self.manager.storage.root}", "To move them, run: emberkeep move FOLDER"]
 
         if form("Settings", fields, values, "Save", note):
             autostart = values.pop("autostart") == "on"
+            if self.config["phone"] is None:
+                del values["phone"]
             self.config.update({key: value == "on" for key, value in values.items()})
             save_config(self.config)
+            self.manager.check_phone()
             if autostart != desktop.autostarts():
                 self.manager.set_autostart(autostart)
         return False
@@ -243,6 +262,7 @@ class App:
             (self.update, "Update Discord Phoenix" if installed else "Install Discord Phoenix", note),
             (self.desktop, "Custom desktop build…", "choose OS, architecture, Experiments"),
             (self.android, "Android APK…", "choose device, package, signing key"),
+            (self.phone, "Update phone app" if self.config["phone"] is not None else "Install on my phone", "over USB or Wi-Fi"),
         ]
         if installed:
             items.append((self.launch, "Launch Discord Phoenix", ""))

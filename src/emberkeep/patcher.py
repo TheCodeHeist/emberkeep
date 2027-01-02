@@ -77,13 +77,13 @@ class Patcher:
     def git(self, *args, label="Checking the patcher…", timeout=60):
         return spin(label, ["git", *args], cwd=self.path, timeout=timeout)
 
-    def script(self, code, label):
+    def script(self, code, label, server="Discord's server"):
         """Run a snippet against the project's own modules and return its JSON."""
         prefix = f"const root = {json.dumps(self.path.as_uri())};\n"
         status, out, err = spin(label, [self.node, "--input-type=module", "-e", prefix + code], timeout=30)
         if status:
             if "fetch failed" in err or status == 124:
-                raise Failure("Couldn't reach Discord's server. Check your connection.")
+                raise Failure(f"Couldn't reach {server}. Check your connection.")
             errors = [line for line in err.splitlines() if "Error:" in line]
             raise Failure(errors[0].strip() if errors else err or "Node.js failed.")
         return json.loads(out)
@@ -113,6 +113,19 @@ class Patcher:
         )
         match = re.search(r"\d+(?:\.\d+)+", result)
         return result, match.group() if match else "unknown"
+
+    def latest_android(self):
+        """The newest Android build number, e.g. 361204."""
+        return self.script(
+            """
+            const { latestAlpha } = await import(root + "/src/android/splits.ts");
+            console.log(await latestAlpha());""",
+            "Looking up the latest Android build…",
+            "the server that lists Discord's Android builds",
+        )
+
+    def commit(self):
+        return self.git("rev-parse", "HEAD")[1]
 
     def sync(self, review=True, assume=False):
         """Bring the clone up to date with upstream, showing new commits first."""

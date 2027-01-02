@@ -15,6 +15,7 @@ from pathlib import Path
 from . import Failure
 from .desktop import LAUNCHER
 from .paths import HOST_ARCH, WORK_PREFIX, Storage
+from .phone import version_text
 from .ui import GOOD, MUTED, PALE, WARN, bar, confirm, paint, say, size
 
 BUILD_INFO = ".phoenix-build.json"
@@ -199,7 +200,26 @@ def shared_key(patcher):
     return path if path.is_file() else None
 
 
+def apk_record(storage, package):
+    """Notes on how a saved APK was built, kept beside it."""
+    return storage.exports / f".{package}.json"
+
+
+def saved_apk(storage, patcher, choice, version):
+    """An APK that's already exactly what a new build would give, if there is one."""
+    apk = storage.exports / f"{choice['package']}.apk"
+    try:
+        record = json.loads(apk_record(storage, choice["package"]).read_text())
+        wanted = {**choice, "version": version, "patcher": patcher.commit(), "size": apk.stat().st_size}
+    except (OSError, ValueError):
+        return None
+    return apk if record == wanted else None
+
+
 def build_android(storage, patcher, choice):
+    version = patcher.latest_android()
+    say(f"Building Phoenix {paint(version_text(version), PALE, bold=True)} for Android")
+    record = apk_record(storage, choice["package"])
     with workspace(storage) as work:
         apk = work / "phoenix.apk"
         arguments = ["--architecture", choice["arch"], "--density", choice["density"], "--language", choice["language"]]
@@ -207,8 +227,12 @@ def build_android(storage, patcher, choice):
         if choice["key"] == "shared":
             arguments += ["--key", str(shared_key(patcher))]
         patcher.build("patchAndroid.ts", arguments, work)
+        record.unlink(missing_ok=True)
         saved = export(storage, apk, choice["package"] + ".apk")
+    details = {**choice, "version": version, "patcher": patcher.commit(), "size": saved.stat().st_size}
+    record.write_text(json.dumps(details, indent=2) + "\n")
     say(f"Saved {saved} ({size(saved.stat().st_size)})", GOOD, "✓")
+    return saved
 
 
 def relocate(storage, destination):
